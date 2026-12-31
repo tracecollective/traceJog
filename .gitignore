@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local traceJog artifacts & secrets
+.tracejog/
+.env
+.env.*
+*.local
+
+# OS / editors
+.DS_Store
+Thumbs.db
