@@ -1,17 +1,17 @@
 # traceJog (`tracejog`)
 
-**Offline sleep-consolidation and score-gated episodic memory for coding agents.**
+**Offline sleep-consolidation and score-gated episodic memory for coding agents — compiled as a single, zero-runtime-dependency Pure-Rust binary.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20runtime-brightgreen.svg)](#installation)
+[![Pure Rust](https://img.shields.io/badge/rust-pure%20safe-orange.svg)](#installation)
+[![Zero Runtime Dependencies](https://img.shields.io/badge/runtime-single%20binary-brightgreen.svg)](#installation)
 
 Raw agent execution traces (ATIF v2.0) are **50–500 KB** (12k–125k tokens) — too large to put directly in an agent's context window. Unconditional static summaries waste tokens on easy tasks, and unversioned memory notes go stale as soon as the codebase changes.
 
 **`traceJog`** turns past agent friction into compact, version-pinned memory cards that only fire when relevant:
 
 1. **Fast Local Span Triage:** Filters routine trace noise locally in microseconds at **$0 LLM cost** (`shell_error`, `empty_search`, `decoy_hit`, `retry_thrash`).
-2. **Compact Episode Cards (~90 tokens):** Distills friction-to-recovery spans into `SYMPTOM / AVOID / DO / PROOF` cards anchored to `git_sha`, `error_tags`, and exact `decoy_paths` (broad directory prefixes like `src/` are rejected).
+2. **Compact Episode Cards (~90 tokens):** Distills friction-to-recovery spans into `SYMPTOM / AVOID / DO / PROOF` cards anchored to `git_sha`, `error_tags`, and exact `decoy_paths` (broad directory prefixes like `src/` are rejected fail-closed).
 3. **Score- & Budget-Gated Recall (`<= 240–300 tok`):** Returns only fresh cards that clear `--min-score` and match any detected `ERR_*` error tags, strictly within `--token-budget`. Unrelated queries return `hits=0` for **zero prefill tax**.
 4. **Git-Diff Staleness & Quarantine:** Runs `git diff <card.git_sha>..HEAD` to flag or quarantine cards whose anchored files changed, preventing stale-memory drift.
 
@@ -19,12 +19,12 @@ Raw agent execution traces (ATIF v2.0) are **50–500 KB** (12k–125k tokens) �
 
 ## Standalone & Ecosystem Fit
 
-`traceJog` has **zero runtime dependencies** (Python `>= 3.12` standard library and `git`) and works completely standalone out of the box with its built-in pure-Python BM25+ ranker.
+`traceJog` ships as a **single native Pure-Rust binary** (`#![forbid(unsafe_code)]`, zero Python runtime, only `git` needed for staleness/SHA checks) and works completely standalone out of the box with its built-in pure-Rust BM25+ ranker.
 
 It also pairs seamlessly with two optional companion tools:
 
 - **[`trace-collector`](https://github.com/tracecollective/trace-collector):** Captures coding-agent sessions as ATIF v2.0 (`.atif.jsonl`) trace logs, which `tracejog consolidate` ingests directly. You can also feed any tool's ATIF v2.0 JSONL traces.
-- **[`geSearch`](https://github.com/tracecollective/geSearch):** If `gesearch` is on `PATH` (or set via `TRACEJOG_GESEARCH_BIN`), `tracejog consolidate` automatically indexes Episode Cards into `gesearch --lane memory` and `tracejog recall` queries that index natively. If `gesearch` is not installed, `traceJog` transparently uses its built-in pure-Python BM25+ engine.
+- **[`geSearch`](https://github.com/tracecollective/geSearch):** If `gesearch` is on `PATH` (or set via `TRACEJOG_GESEARCH_BIN`), `tracejog consolidate` automatically indexes Episode Cards into `gesearch --lane memory` and `tracejog recall` queries that index natively. If `gesearch` is not installed, `traceJog` transparently uses its built-in pure-Rust BM25+ engine.
 
 ---
 
@@ -32,17 +32,14 @@ It also pairs seamlessly with two optional companion tools:
 
 ### 1. Install
 
-Works identically on **macOS (Apple Silicon & Intel)**, **Linux**, and **Windows** (Python 3.12+, zero runtime dependencies):
+Works natively on **macOS (Apple Silicon & Intel)** and **Linux (`x86_64` & `arm64`)**:
 
 ```bash
-# Recommended one-liner with uv (or from a local checkout: uv tool install .)
-uv tool install git+https://github.com/tracecollective/traceJog.git
+# Recommended one-liner (SHA-256 verified release binary)
+curl -fsSL https://raw.githubusercontent.com/tracecollective/traceJog/main/install.sh | sh
 
-# Or with pipx (or from a local checkout: pipx install .)
-pipx install git+https://github.com/tracecollective/traceJog.git
-
-# Or editable install for local development
-uv pip install -e .   # or: pip install -e .
+# Or build from source with Cargo
+cargo install --path .
 ```
 
 ### 2. Run the full loop on the included sample trace
@@ -64,7 +61,7 @@ tracejog check-stale . \
   --memory-dir .tracejog/memory \
   --quarantine
 
-# 4. Inspect environment, companion tools, and memory health
+# 4. Inspect runtime, companion tools, and memory health
 tracejog doctor --memory-dir .tracejog/memory
 ```
 
@@ -75,8 +72,8 @@ tracejog doctor --memory-dir .tracejog/memory
 Each consolidated Episode Card is ~90 tokens and structured for fast scanning by both humans and coding agents:
 
 ```text
---- [M1] SCAR ep_01_wal_rollup [verified@a1b2c3d4 | FRESH] ---
-SYMPTOM: wal_rollup: ERR_LOCK_UNPROTECTED, ERR_ISOLATION_GUARD (pass --strict-lock)
+--- [M1] SCAR ep_02_wal_rollup [verified@a1b2c3d4 | FRESH] ---
+SYMPTOM: wal_rollup: ERR_LOCK_UNPROTECTED, ERR_ISOLATION_GUARD (pass --strict-lock before rolling up WAL segments)
 AVOID:   Unconfigured/failed invocation (syncctl rollup)
 DO:      syncctl rollup --strict-lock --isolation serializable
 PROOF:   Distilled from 2 friction spans across 1 session(s).
@@ -102,10 +99,12 @@ tracejog consolidate traces/*.atif.jsonl \
 Key flags:
 - `--out, -o <dir>`: Output directory (`episode_cards.jsonl`, `memory_cards/*.md`, `consolidation_report.json`, and optional `memory-index/`).
 - `--repo <path>`: Git repository used to stamp `git_sha` on emitted cards.
+- `--repo-name <name>`: Repository label stored in Episode Cards (defaults to `--repo` basename).
 - `--min-friction <N>`: Minimum friction spans per category required to emit a card (default: `1`).
-- `--split-manifest <json>`: Optional allow/forbid task-ID manifest (`{"train_qids": [...], "eval_qids": [...]}`) to guard against held-out leakage during evaluations (`--filter-allowlist` skips forbidden IDs instead of raising).
+- `--split-manifest <json>`: Optional allow/forbid task-ID manifest (`{"train_qids": [...], "eval_qids": [...]}`) to guard against held-out leakage during evaluations (`--filter-allowlist` skips forbidden IDs instead of erroring).
+- `--seed-cards <jsonl>`: Optional seed Episode Cards JSONL to enrich with triage stats and `git_sha`.
 - `--decoy-pattern <suffix>`: Additional exact file path or suffix to flag as a decoy hit during triage (repeatable).
-- `--no-index-memory`: Skip `gesearch` indexing (pure-Python BM25+ recall still works immediately).
+- `--no-index-memory`: Skip `gesearch` indexing (pure-Rust BM25+ recall still works immediately).
 
 ### `tracejog recall`
 Retrieves fresh, score-gated Episode Cards packed strictly within `--token-budget`.
@@ -123,7 +122,7 @@ Key flags:
 - `--min-score <float>`: Minimum BM25+ relevance threshold (default: `2.0`). Unrelated queries return `hits=0`.
 - `--max-cards <N>`: Maximum cards returned per query (default: `2`).
 - `--error-tag <TAG>`: Enforce exact `error_tag` match (repeatable; `ERR_*` tokens in the query are also auto-detected).
-- `--backend auto|gesearch|bm25`: Uses `gesearch --lane memory` when indexed, falling back to pure-Python BM25+.
+- `--backend auto|gesearch|bm25`: Uses `gesearch --lane memory` when indexed, falling back to pure-Rust BM25+.
 - `--include-stale`: Include `STALE_UNVERIFIED` / `QUARANTINED` cards (excluded by default).
 
 ### `tracejog check-stale`
@@ -139,10 +138,10 @@ When `--quarantine` is passed:
 - Re-indexes `memory-index/` if `gesearch` is present.
 - Immediately excludes quarantined cards from `tracejog recall`.
 
-Pass `--include-dirty` to also treat uncommitted working-tree edits as staleness triggers.
+Pass `--include-dirty` to also treat uncommitted working-tree edits as staleness triggers, or `--write-back` to persist `STALE_UNVERIFIED` statuses without quarantining.
 
 ### `tracejog doctor`
-Checks `python`, `git`, optional companion tools (`trace-collector`, `gesearch`), and optional `--memory-dir` health in human-readable or `--json` mode.
+Checks native runtime, `git`, optional companion tools (`trace-collector`, `gesearch`), and optional `--memory-dir` health in human-readable or `--json` mode.
 
 ```bash
 tracejog doctor --memory-dir .tracejog/memory
@@ -153,9 +152,10 @@ tracejog doctor --memory-dir .tracejog/memory
 ## Development & Contributing
 
 ```bash
-uv venv
-uv pip install -e ".[dev]"
-pytest
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release
 ```
 
 Enable the repository's pre-commit hooks (runs `gitleaks protect --staged` and `./scripts/check-public-hygiene.sh`):

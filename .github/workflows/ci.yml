@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/rust-port]
   pull_request:
     branches: [main]
 
@@ -11,33 +11,33 @@ permissions:
 
 jobs:
   test:
-    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install package and test dependencies
-        run: |
-          python -m pip install --upgrade pip build
-          pip install -e ".[dev]"
-      - name: Run pytest
-        run: pytest
-      - name: Build sdist and wheel
-        run: python -m build
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run tests
+        run: cargo test --workspace
+      - name: Build release binary
+        run: cargo build --release
       - name: CLI smoke test
         run: |
-          tracejog --version
-          tracejog consolidate examples/sample_session.atif.jsonl --out .tracejog/ci-mem --repo . --no-index-memory
-          tracejog recall "ERR_LOCK_UNPROTECTED rollup" --memory-dir .tracejog/ci-mem --token-budget 240 --min-score 2.0
-          tracejog check-stale . --memory-dir .tracejog/ci-mem --quarantine
-          tracejog doctor --memory-dir .tracejog/ci-mem
+          ./target/release/tracejog --version
+          ./target/release/tracejog consolidate examples/sample_session.atif.jsonl --out .tracejog/ci-mem --repo . --no-index-memory
+          ./target/release/tracejog recall "ERR_LOCK_UNPROTECTED rollup" --memory-dir .tracejog/ci-mem --token-budget 240 --min-score 2.0
+          ./target/release/tracejog check-stale . --memory-dir .tracejog/ci-mem --quarantine
+          ./target/release/tracejog doctor --memory-dir .tracejog/ci-mem
 
   hygiene:
     runs-on: ubuntu-latest
